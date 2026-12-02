@@ -1258,9 +1258,9 @@
       console.warn('Cache read error:', e);
     }
 
-    // 2. Network fetch with conditional revalidation
+    // 2. Network fetch with HTTP cache
     try {
-      const response = await fetch('./catalog.json', { cache: 'no-cache' });
+      const response = await fetch('./catalog.json');
       if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
       const serverData = await response.json();
 
@@ -1696,6 +1696,11 @@
       `;
     }
 
+    const bookHref = `book/${encodeURIComponent(book.id)}.html`;
+    const authorHtml = book.author_slug
+      ? `<a href="author/${encodeURIComponent(book.author_slug)}.html" class="book-author-link" onclick="event.stopPropagation();">${escapeHtml(book.author)}</a>`
+      : escapeHtml(book.author);
+
     card.innerHTML = `
       <div class="book-cover-wrap">
         ${coverHtml}
@@ -1707,10 +1712,10 @@
         </div>
       </div>
       <div class="book-info">
-        <h3 class="book-title" title="${escapeHtml(book.title)}"${titleStyle}>${escapeHtml(book.title)}</h3>
+        <h3 class="book-title" title="${escapeHtml(book.title)}"${titleStyle}><a href="${bookHref}" class="book-title-link" onclick="event.stopPropagation();">${escapeHtml(book.title)}</a></h3>
         <span class="book-title-en" title="${escapeHtml(book.title_en)}"${titleEnStyle}>${escapeHtml(book.title_en)}</span>
         <div class="book-author" title="${escapeHtml(book.author)} (${escapeHtml(book.author_en)})">
-          ${escapeHtml(book.author)}
+          ${authorHtml}
         </div>
         <div class="card-actions">
           <a href="${downloadHref}" download="${downloadFilename}" class="download-btn" data-fmt="${primaryFormat}" title="Download ${primaryFormat.toUpperCase()} (${primaryInfo.size_formatted || ''})">

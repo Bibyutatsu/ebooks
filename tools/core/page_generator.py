@@ -15,6 +15,7 @@ import re
 import html
 import json
 from pathlib import Path
+from urllib.parse import quote
 from xml.sax.saxutils import escape as xml_escape
 
 import sys
@@ -1384,7 +1385,93 @@ def generate_all_pages(catalog_path: str, output_root: str):
         f.write(series_index_html)
 
     print(f"✓ Generated {len(active_series_data)} series pages + series/index.html hub successfully.")
+    update_homepage_ssr(catalog_path, output_root, books=books)
     print(f"🎉 Total static SEO landing pages generated: {len(books) + len(authors_data) + len(active_series_data) + 2}")
+
+
+def update_homepage_ssr(catalog_path: str, output_root: str, books=None, limit: int = 24):
+    """Pre-renders initial storefront books and real counts into index.html for instant crawler/WRS visibility."""
+    out_root = Path(output_root)
+    index_path = out_root / "index.html"
+    if not index_path.exists():
+        return
+
+    if books is None:
+        with open(catalog_path, "r", encoding="utf-8") as f:
+            books = json.load(f).get("books", [])
+
+    total_books = len(books)
+    total_str = f"{total_books:,}"
+
+    cards = []
+    for b in books[:limit]:
+        b_id = b["id"]
+        b_href = f"book/{quote(b_id, safe='')}.html"
+        title_bn = escape_txt(b.get("title", ""))
+        title_en = escape_txt(b.get("title_en", ""))
+        author_bn = escape_txt(b.get("author", ""))
+        author_en = escape_txt(b.get("author_en", ""))
+        a_slug = b.get("author_slug", "")
+        author_html = (
+            f'<a href="author/{quote(a_slug, safe="")}.html" class="book-author-link" onclick="event.stopPropagation();">{author_bn}</a>'
+            if a_slug else author_bn
+        )
+
+        series = b.get("series") or {}
+        is_series = bool(series and series.get("id"))
+        series_html = (
+            f'<a href="series/{quote(series["id"], safe="")}.html" target="_blank" class="series-tag" title="Open {escape_txt(series.get("name_en", ""))} Series Universe" onclick="event.stopPropagation();">{escape_txt(series.get("name_bn", ""))}</a>'
+            if is_series else "<span></span>"
+        )
+
+        formats = b.get("formats", {}) or {}
+        fmts = list(formats.keys())
+        fmt_badges = "".join(f'<span class="badge-fmt {escape_txt(f)}">{escape_txt(f.upper())}</span>' for f in fmts)
+        primary_fmt = "epub" if "epub" in formats else ("kfx" if "kfx" in formats else (fmts[0] if fmts else "epub"))
+        primary_info = formats.get(primary_fmt, {})
+        dl_href = escape_txt(primary_info.get("download_url", "#"))
+        dl_name = escape_txt(primary_info.get("filename", f"{b_id}.{primary_fmt}"))
+        dl_size = escape_txt(primary_info.get("size_formatted", ""))
+
+        cover = b.get("cover", "")
+        cover_html = (
+            f'<img src="{escape_txt(cover)}" alt="{title_bn}" class="book-cover" loading="lazy">'
+            if cover else
+            f'<div class="cover-fallback"><span class="cover-fallback-icon">📖</span><span class="cover-fallback-title">{title_bn}</span></div>'
+        )
+
+        cards.append(
+            f'<article class="book-card holo-card{" holo-gold" if is_series else ""}" data-id="{escape_txt(b_id)}">\n'
+            f'  <div class="book-cover-wrap">\n'
+            f'    {cover_html}\n'
+            f'    <div class="card-badges">{series_html}<div class="format-tags-list">{fmt_badges}</div></div>\n'
+            f'  </div>\n'
+            f'  <div class="book-info">\n'
+            f'    <h3 class="book-title" title="{title_bn}"><a href="{b_href}" class="book-title-link" onclick="event.stopPropagation();">{title_bn}</a></h3>\n'
+            f'    <span class="book-title-en" title="{title_en}">{title_en}</span>\n'
+            f'    <div class="book-author" title="{author_bn} ({author_en})">{author_html}</div>\n'
+            f'    <div class="card-actions">\n'
+            f'      <a href="{dl_href}" download="{dl_name}" class="download-btn" data-fmt="{escape_txt(primary_fmt)}" title="Download {escape_txt(primary_fmt.upper())} ({dl_size})"><span>⤓ {escape_txt(primary_fmt.upper())}</span></a>\n'
+            f'      <a href="{b_href}" class="details-btn" aria-label="Book Details">Details</a>\n'
+            f'    </div>\n'
+            f'  </div>\n'
+            f'</article>'
+        )
+
+    ssr_block = "<!-- SSR_BOOKS_START -->\n        " + "\n        ".join(cards) + "\n        <!-- SSR_BOOKS_END -->"
+
+    content = index_path.read_text(encoding="utf-8")
+    content = re.sub(r'(<span id="stat-count-text">)[^<]*(</span>)', rf'\g<1>{total_str} Books\g<2>', content)
+    content = re.sub(r'(<span class="genre-badge" id="total-genre-count">)[^<]*(</span>)', rf'\g<1>{total_str}\g<2>', content)
+    content = re.sub(r'(<span class="stage-count" id="results-count">).*?(</span>)', rf'\g<1>Showing <strong>{total_str}</strong> titles\g<2>', content)
+
+    if "<!-- SSR_BOOKS_START -->" in content and "<!-- SSR_BOOKS_END -->" in content:
+        content = re.sub(r"<!-- SSR_BOOKS_START -->.*?<!-- SSR_BOOKS_END -->", lambda _: ssr_block, content, flags=re.DOTALL)
+    else:
+        content = content.replace("<!-- Rendered dynamically by app.js -->", ssr_block)
+
+    index_path.write_text(content, encoding="utf-8")
+    print(f"✓ Pre-rendered top {min(limit, total_books)} books & static stats ({total_str}) into {index_path}.")
 
 
 if __name__ == "__main__":

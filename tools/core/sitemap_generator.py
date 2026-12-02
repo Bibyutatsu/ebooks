@@ -15,6 +15,7 @@ import sys
 import json
 from pathlib import Path
 from datetime import datetime, timezone
+from urllib.parse import quote
 from xml.sax.saxutils import escape
 
 BASE_URL = "https://bibyutatsu.github.io/ebooks/"
@@ -31,7 +32,9 @@ def generate_sitemap(catalog_path: str, output_root: str):
     today_str = datetime.now(timezone.utc).strftime('%Y-%m-%d')
     generated_at = data.get('generated_at')
     if generated_at:
-        today_str = generated_at.split('T')[0] if 'T' in generated_at else generated_at[:10]
+        gen_date = generated_at.split('T')[0] if 'T' in generated_at else generated_at[:10]
+        if gen_date > today_str:
+            today_str = gen_date
 
     xml_lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -59,7 +62,7 @@ def generate_sitemap(catalog_path: str, output_root: str):
             if s_file.name == "index.html":
                 add_entry(f"{BASE_URL}series/", priority="0.95", changefreq="weekly")
             else:
-                add_entry(f"{BASE_URL}series/{s_file.name}", priority="0.9", changefreq="weekly")
+                add_entry(f"{BASE_URL}series/{quote(s_file.name, safe='')}", priority="0.9", changefreq="weekly")
 
     # 3. Author Hub Pages
     author_dir = out_root / "author"
@@ -68,13 +71,13 @@ def generate_sitemap(catalog_path: str, output_root: str):
             if a_file.name == "index.html":
                 add_entry(f"{BASE_URL}author/", priority="0.9", changefreq="weekly")
             else:
-                add_entry(f"{BASE_URL}author/{a_file.name}", priority="0.8", changefreq="weekly")
+                add_entry(f"{BASE_URL}author/{quote(a_file.name, safe='')}", priority="0.8", changefreq="weekly")
 
     # 4. Individual Book Landing Pages
     book_dir = out_root / "book"
     if book_dir.exists():
         for b_file in sorted(book_dir.glob("*.html")):
-            add_entry(f"{BASE_URL}book/{b_file.name}", priority="0.7", changefreq="monthly")
+            add_entry(f"{BASE_URL}book/{quote(b_file.name, safe='')}", priority="0.7", changefreq="monthly")
 
     xml_lines.append('</urlset>')
     xml_content = "\n".join(xml_lines) + "\n"
